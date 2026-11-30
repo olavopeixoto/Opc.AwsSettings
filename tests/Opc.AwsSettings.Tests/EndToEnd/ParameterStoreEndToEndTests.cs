@@ -32,20 +32,20 @@ public sealed class ParameterStoreEndToEndTests(EmulatorFixture aws)
     [Fact]
     public async Task Secrets_manager_reference_key_with_alias_flattens_a_json_secret()
     {
-        // Notifications Processor, HWRC, PurgeJobs/PurgeMetadata: Keys[] + /aws/reference/secretsmanager + Alias
+        // Keys[] + /aws/reference/secretsmanager + Alias
         aws.RequireEmulator();
-        var secretName = $"{aws.RunId}/hwrc/aom";
+        var secretName = $"{aws.RunId}/svc/soap";
         await aws.CreateSecretAsync(secretName, """
             {"SoapEndpoint":"https://soap","SoapUsername":"u","SoapPassword":"p","ConnectionString":"Server=db"}
             """);
 
         var configuration = TestJson.BuildAwsSettings($$"""
-            { "ParameterStore": { "Keys": [ { "Path": "/aws/reference/secretsmanager/{{secretName}}", "Alias": "AomSettings" } ] } }
+            { "ParameterStore": { "Keys": [ { "Path": "/aws/reference/secretsmanager/{{secretName}}", "Alias": "SoapSettings" } ] } }
             """);
 
-        Assert.Equal("https://soap", configuration["AomSettings:SoapEndpoint"]);
-        Assert.Equal("p", configuration["AomSettings:SoapPassword"]);
-        Assert.Equal("Server=db", configuration.GetSection("AomSettings").Get<ConnectionOptions>()!.ConnectionString);
+        Assert.Equal("https://soap", configuration["SoapSettings:SoapEndpoint"]);
+        Assert.Equal("p", configuration["SoapSettings:SoapPassword"]);
+        Assert.Equal("Server=db", configuration.GetSection("SoapSettings").Get<ConnectionOptions>()!.ConnectionString);
     }
 
     [Fact]
@@ -65,23 +65,23 @@ public sealed class ParameterStoreEndToEndTests(EmulatorFixture aws)
     [Fact]
     public async Task Several_secret_reference_keys_load_side_by_side()
     {
-        // HWRC Portal Api: AomSettings + TrackingCredentials
+        // Two aliased secrets: SoapSettings + TrackingCredentials
         aws.RequireEmulator();
-        await aws.CreateSecretAsync($"{aws.RunId}/hwrc2/aom", """{"SoapEndpoint":"https://soap"}""");
-        await aws.CreateSecretAsync($"{aws.RunId}/hwrc2/tracking", """{"Url":"https://track","Email":"e@x.com"}""");
+        await aws.CreateSecretAsync($"{aws.RunId}/svc2/soap", """{"SoapEndpoint":"https://soap"}""");
+        await aws.CreateSecretAsync($"{aws.RunId}/svc2/tracking", """{"Url":"https://track","Email":"e@x.com"}""");
 
         var configuration = TestJson.BuildAwsSettings($$"""
             {
               "ParameterStore": {
                 "Keys": [
-                  { "Path": "/aws/reference/secretsmanager/{{aws.RunId}}/hwrc2/aom", "Alias": "AomSettings" },
-                  { "Path": "/aws/reference/secretsmanager/{{aws.RunId}}/hwrc2/tracking", "Alias": "TrackingCredentials" }
+                  { "Path": "/aws/reference/secretsmanager/{{aws.RunId}}/svc2/soap", "Alias": "SoapSettings" },
+                  { "Path": "/aws/reference/secretsmanager/{{aws.RunId}}/svc2/tracking", "Alias": "TrackingCredentials" }
                 ]
               }
             }
             """);
 
-        Assert.Equal("https://soap", configuration["AomSettings:SoapEndpoint"]);
+        Assert.Equal("https://soap", configuration["SoapSettings:SoapEndpoint"]);
         Assert.Equal("e@x.com", configuration["TrackingCredentials:Email"]);
     }
 

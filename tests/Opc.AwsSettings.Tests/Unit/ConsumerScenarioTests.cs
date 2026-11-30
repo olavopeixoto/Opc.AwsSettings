@@ -7,7 +7,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 namespace Opc.AwsSettings.Tests.Unit;
 
 /// <summary>
-///     Call patterns used by the Whitespace services that depend on this package, run offline: AppConfig goes through
+///     Call patterns of typical applications that depend on this package, run offline: AppConfig goes through
 ///     the Lambda extension (faked) and anything else points at a closed local port so nothing reaches real AWS.
 /// </summary>
 [Collection(nameof(ProcessEnvironmentCollection))]
@@ -38,7 +38,7 @@ public sealed class ConsumerScenarioTests : IDisposable
 
     private static readonly Dictionary<string, string?> MainSettingsProfile = new()
     {
-        ["AwsSettings:AppConfig:ApplicationIdentifier"] = "Company Data API",
+        ["AwsSettings:AppConfig:ApplicationIdentifier"] = "Orders API",
         ["AwsSettings:AppConfig:UseLambdaCacheLayer"] = "true",
         ["AwsSettings:AppConfig:ConfigurationProfiles:0:Identifier"] = "MainSettings",
         ["AwsSettings:AppConfig:ConfigurationProfiles:0:Optional"] = "true"
@@ -47,10 +47,10 @@ public sealed class ConsumerScenarioTests : IDisposable
     [Fact]
     public void WebApplication_Host_AddAwsSettings_values_are_readable_before_Build()
     {
-        // CompanyDataAPI, JobDataAPI, HWRC Portal Api, JobProgressApi: builder.Host.AddAwsSettings(logger), then
+        // Web APIs: builder.Host.AddAwsSettings(logger), then
         // builder.Configuration / GetSettings<T>() before builder.Build()
-        _extension.Serve("Company Data API", "Staging", "MainSettings",
-            """{"ElasticSearchSettings":{"Uri":"https://es","Index":"hwrc"},"JWT":{"Issuer":"me"}}""");
+        _extension.Serve("Orders API", "Staging", "MainSettings",
+            """{"ElasticSearchSettings":{"Uri":"https://es","Index":"orders"},"JWT":{"Issuer":"me"}}""");
 
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = "Staging" });
         builder.Configuration.AddInMemoryCollection(MainSettingsProfile);
@@ -61,14 +61,14 @@ public sealed class ConsumerScenarioTests : IDisposable
         Assert.Equal("me", builder.Configuration["JWT:Issuer"]);
 
         using var app = builder.Build();
-        Assert.Equal("hwrc", app.Configuration["ElasticSearchSettings:Index"]);
+        Assert.Equal("orders", app.Configuration["ElasticSearchSettings:Index"]);
     }
 
     [Fact]
     public void WebApplication_slim_builder_works_the_same()
     {
-        // JobDataAPI main, AttachmentService: WebApplication.CreateSlimBuilder
-        _extension.Serve("Company Data API", "Production", "MainSettings", """{"BatchOptions":{"Size":10}}""");
+        // Minimal APIs: WebApplication.CreateSlimBuilder
+        _extension.Serve("Orders API", "Production", "MainSettings", """{"BatchOptions":{"Size":10}}""");
 
         var builder = WebApplication.CreateSlimBuilder(new WebApplicationOptions { EnvironmentName = "Production" });
         builder.Configuration.AddInMemoryCollection(MainSettingsProfile);
@@ -81,8 +81,8 @@ public sealed class ConsumerScenarioTests : IDisposable
     [Fact]
     public void Configuration_sources_added_after_AddAwsSettings_override_aws_values()
     {
-        // Notifications Processor and JobProgressApi re-add environment variables after AWS so they win
-        _extension.Serve("Company Data API", "Production", "MainSettings", """{"Feature":{"Mode":"aws"}}""");
+        // Services that re-add environment variables after AWS so they win
+        _extension.Serve("Orders API", "Production", "MainSettings", """{"Feature":{"Mode":"aws"}}""");
         _environment.Set("Feature__Mode", "env");
 
         var builder = Host.CreateApplicationBuilder(new HostApplicationBuilderSettings
@@ -101,8 +101,8 @@ public sealed class ConsumerScenarioTests : IDisposable
     [Fact]
     public void Aws_values_override_sources_added_before()
     {
-        // Lambdas: JSON, then environment variables, then AddAwsSettings last
-        _extension.Serve("Company Data API", "Production", "MainSettings", """{"Feature":{"Mode":"aws"}}""");
+        // Lambda functions: JSON, then environment variables, then AddAwsSettings last
+        _extension.Serve("Orders API", "Production", "MainSettings", """{"Feature":{"Mode":"aws"}}""");
         _environment.Set("Feature__Mode", "env");
 
         var configuration = new ConfigurationBuilder()
@@ -117,34 +117,34 @@ public sealed class ConsumerScenarioTests : IDisposable
     [Fact]
     public void AwsSettings_can_come_from_environment_variables()
     {
-        // Lambdas configured by CDK: AwsSettings__AppConfig__..., environment from DOTNET_ENVIRONMENT
-        _extension.Serve("Route Optimisation", "UAT", "BeNomadReport",
-            """{"BeNomadReportEmail":{"To":["a@x.com","b@x.com"],"Tariff":1.25}}""");
+        // Lambda functions configured through environment variables: AwsSettings__AppConfig__..., environment from DOTNET_ENVIRONMENT
+        _extension.Serve("Reporting Service", "UAT", "DailyReport",
+            """{"ReportEmail":{"To":["a@x.com","b@x.com"],"Tariff":1.25}}""");
         _environment
             .Set("ASPNETCORE_ENVIRONMENT", null)
             .Set("DOTNET_ENVIRONMENT", "UAT")
-            .Set("AwsSettings__AppConfig__ApplicationIdentifier", "Route Optimisation")
-            .Set("AwsSettings__AppConfig__ConfigurationProfiles__0__Identifier", "BeNomadReport")
+            .Set("AwsSettings__AppConfig__ApplicationIdentifier", "Reporting Service")
+            .Set("AwsSettings__AppConfig__ConfigurationProfiles__0__Identifier", "DailyReport")
             .Set("AwsSettings__AppConfig__UseLambdaCacheLayer", "true");
 
-        // BeNomadReport calls AddAwsSettings(null), which binds to the logger overload
+        // AddAwsSettings(null) binds to the logger overload
         var configuration = new ConfigurationBuilder()
             .AddEnvironmentVariables()
             .AddAwsSettings(null)
             .Build();
 
-        Assert.Equal(["a@x.com", "b@x.com"], configuration.GetSection("BeNomadReportEmail:To").Get<string[]>()!);
-        Assert.Equal(1.25m, configuration.GetValue<decimal>("BeNomadReportEmail:Tariff"));
+        Assert.Equal(["a@x.com", "b@x.com"], configuration.GetSection("ReportEmail:To").Get<string[]>()!);
+        Assert.Equal(1.25m, configuration.GetValue<decimal>("ReportEmail:Tariff"));
     }
 
     [Fact]
     public void Optional_profile_that_cannot_load_does_not_fail_the_build()
     {
-        // Notifications Sender unit tests: ApplicationIdentifier left empty, tenant profile, Optional, no AWS reachable
+        // Consumer unit tests: ApplicationIdentifier left empty, tenant profile, Optional, no AWS reachable
         _environment
             .Set("AwsSettings__AppConfig__ConfigurationProfiles__0__Identifier", "BAN_MUN_TEST")
             .Set("AwsSettings__AppConfig__ConfigurationProfiles__0__Optional", "true")
-            .Set("Granicus__ApiKeys__0__Data__status", "x");
+            .Set("Messaging__ApiKeys__0__Data__status", "x");
 
         var configuration = new ConfigurationBuilder()
             .AddEnvironmentVariables()
@@ -152,7 +152,7 @@ public sealed class ConsumerScenarioTests : IDisposable
             .Build();
 
         configuration.WaitForSystemsManagerReloadToComplete(TimeSpan.FromSeconds(5));
-        Assert.Equal("x", configuration["Granicus:ApiKeys:0:Data:status"]);
+        Assert.Equal("x", configuration["Messaging:ApiKeys:0:Data:status"]);
     }
 
     [Fact]
@@ -171,7 +171,7 @@ public sealed class ConsumerScenarioTests : IDisposable
     [Fact]
     public void Optional_parameter_store_key_that_cannot_load_does_not_fail_the_build()
     {
-        // Notifications Processor docker-compose: Keys__0__Optional defaults to true
+        // docker-compose setups where Keys__0__Optional defaults to true
         _environment
             .Set("AwsSettings__ParameterStore__Keys__0__Path", "/aws/reference/secretsmanager/svc/tenant")
             .Set("AwsSettings__ParameterStore__Keys__0__Alias", "ProcessorSettings")
@@ -202,13 +202,13 @@ public sealed class ConsumerScenarioTests : IDisposable
     [Fact]
     public void Rebuilding_per_invocation_picks_up_the_new_tenant_profile()
     {
-        // Notifications Sender rebuilds configuration per SQS message after changing the profile env var
-        _extension.Serve("Whitespace Notifications", "Production", "TENANT_A", """{"Webhook":{"Url":"https://a"}}""");
-        _extension.Serve("Whitespace Notifications", "Production", "TENANT_B", """{"Webhook":{"Url":"https://b"}}""");
+        // Multi-tenant workers rebuild configuration per SQS message after changing the profile env var
+        _extension.Serve("Notifications Service", "Production", "TENANT_A", """{"Webhook":{"Url":"https://a"}}""");
+        _extension.Serve("Notifications Service", "Production", "TENANT_B", """{"Webhook":{"Url":"https://b"}}""");
         _environment
             .Set("ASPNETCORE_ENVIRONMENT", null)
             .Set("DOTNET_ENVIRONMENT", "Production")
-            .Set("AwsSettings__AppConfig__ApplicationIdentifier", "Whitespace Notifications")
+            .Set("AwsSettings__AppConfig__ApplicationIdentifier", "Notifications Service")
             .Set("AwsSettings__AppConfig__UseLambdaCacheLayer", "true")
             .Set("AwsSettings__AppConfig__ConfigurationProfiles__0__Optional", "true");
 
@@ -228,7 +228,7 @@ public sealed class ConsumerScenarioTests : IDisposable
     [Fact]
     public void No_AwsSettings_section_makes_no_aws_calls()
     {
-        // PurgeS3Resources, AttachmentService tests
+        // Applications and tests without an AwsSettings section
         var builder = Host.CreateApplicationBuilder(new HostApplicationBuilderSettings { DisableDefaults = true });
         builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?> { ["AwsCustomOptions:BucketName"] = "b" });
 

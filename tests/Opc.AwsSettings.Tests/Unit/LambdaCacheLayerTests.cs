@@ -53,25 +53,25 @@ public sealed class LambdaCacheLayerTests : IDisposable
     public void Keys_can_be_read_in_any_case()
     {
         _extension.Responses["/applications/my-app/environments/Production/configurations/settings"] =
-            ("application/json", """{"Granicus":{"ApiKeys":[{"Data":{"status":"s"}}]}}""");
+            ("application/json", """{"Messaging":{"ApiKeys":[{"Data":{"status":"s"}}]}}""");
 
         var configuration = Build("Production", ("settings", false));
 
-        Assert.Equal("s", configuration["granicus:apikeys:0:data:status"]);
-        Assert.Equal("s", configuration["Granicus:ApiKeys:0:Data:status"]);
+        Assert.Equal("s", configuration["messaging:apikeys:0:data:status"]);
+        Assert.Equal("s", configuration["Messaging:ApiKeys:0:Data:status"]);
     }
 
     [Fact]
     public void Dictionary_keys_are_title_cased()
     {
         // Current behavior, kept on purpose: AppConfig keys are title-cased segment by segment, so dictionaries bound
-        // from AppConfig (e.g. Notifications Sender's Granicus ApiKeys[].Data) get "CaseRef" for "caseRef"
+        // from AppConfig (e.g. Messaging ApiKeys[].Data) get "CaseRef" for "caseRef"
         _extension.Responses["/applications/my-app/environments/Production/configurations/settings"] =
-            ("application/json", """{"Granicus":{"Data":{"status":"s","caseRef":"c"}}}""");
+            ("application/json", """{"Messaging":{"Data":{"status":"s","caseRef":"c"}}}""");
 
         var configuration = Build("Production", ("settings", false));
 
-        var data = configuration.GetSection("Granicus:Data").Get<Dictionary<string, string>>()!;
+        var data = configuration.GetSection("Messaging:Data").Get<Dictionary<string, string>>()!;
         Assert.Equal(["CaseRef", "Status"], data.Keys.Order());
     }
 

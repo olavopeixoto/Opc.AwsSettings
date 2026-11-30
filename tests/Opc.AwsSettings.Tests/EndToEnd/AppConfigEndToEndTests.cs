@@ -13,16 +13,16 @@ public sealed class AppConfigEndToEndTests(EmulatorFixture aws)
     [Fact]
     public async Task Freeform_profile_is_loaded_by_application_environment_and_profile_names()
     {
-        // Application names with spaces, as in "Whitespace Notifications" / "Route Optimisation"
+        // Application names with spaces
         aws.RequireEmulator();
-        var application = $"{aws.RunId} Company Data API";
+        var application = $"{aws.RunId} Orders API";
         var (applicationId, environmentId) = await aws.CreateAppConfigApplicationAsync(application, "Staging");
         var profileId = await aws.CreateProfileAsync(applicationId, "MainSettings");
         await aws.DeployAsync(applicationId, environmentId, profileId, """
             {
-              "DataManagerAPI": { "BaseUrl": "https://dm", "Timeout": "00:00:30" },
-              "BeNomadReportEmail": { "To": [ "a@x.com", "b@x.com" ], "Tariff": 1.25 },
-              "Granicus": { "ApiKeys": [ { "Data": { "status": "s" }, "StripPrefix": true } ] }
+              "InventoryApi": { "BaseUrl": "https://dm", "Timeout": "00:00:30" },
+              "ReportEmail": { "To": [ "a@x.com", "b@x.com" ], "Tariff": 1.25 },
+              "Messaging": { "ApiKeys": [ { "Data": { "status": "s" }, "StripPrefix": true } ] }
             }
             """);
 
@@ -30,12 +30,12 @@ public sealed class AppConfigEndToEndTests(EmulatorFixture aws)
             { "AppConfig": { "ApplicationIdentifier": "{{application}}", "ConfigurationProfiles": [ { "Identifier": "MainSettings" } ] } }
             """, "Staging");
 
-        Assert.Equal("https://dm", configuration["DataManagerAPI:BaseUrl"]);
-        Assert.Equal(TimeSpan.FromSeconds(30), configuration.GetValue<TimeSpan>("DataManagerAPI:Timeout"));
-        Assert.Equal(["a@x.com", "b@x.com"], configuration.GetSection("BeNomadReportEmail:To").Get<string[]>()!);
-        Assert.Equal(1.25m, configuration.GetValue<decimal>("BeNomadReportEmail:Tariff"));
-        Assert.Equal("s", configuration["Granicus:ApiKeys:0:Data:status"]);
-        Assert.True(configuration.GetValue<bool>("Granicus:ApiKeys:0:StripPrefix"));
+        Assert.Equal("https://dm", configuration["InventoryApi:BaseUrl"]);
+        Assert.Equal(TimeSpan.FromSeconds(30), configuration.GetValue<TimeSpan>("InventoryApi:Timeout"));
+        Assert.Equal(["a@x.com", "b@x.com"], configuration.GetSection("ReportEmail:To").Get<string[]>()!);
+        Assert.Equal(1.25m, configuration.GetValue<decimal>("ReportEmail:Tariff"));
+        Assert.Equal("s", configuration["Messaging:ApiKeys:0:Data:status"]);
+        Assert.True(configuration.GetValue<bool>("Messaging:ApiKeys:0:StripPrefix"));
     }
 
     [Fact]
@@ -139,7 +139,7 @@ public sealed class AppConfigEndToEndTests(EmulatorFixture aws)
     [Fact]
     public async Task Web_application_gets_app_config_and_aliased_secret_with_options_monitor()
     {
-        // Shape of HWRC Portal Api / Notifications Processor: AppConfig MainSettings + aliased JSON secret
+        // Typical web API: AppConfig MainSettings + aliased JSON secret
         aws.RequireEmulator();
         var application = $"{aws.RunId}-web";
         var secretName = $"{aws.RunId}/web/processor";
@@ -147,7 +147,7 @@ public sealed class AppConfigEndToEndTests(EmulatorFixture aws)
         var (applicationId, environmentId) = await aws.CreateAppConfigApplicationAsync(application, "Development");
         var profileId = await aws.CreateProfileAsync(applicationId, "MainSettings");
         await aws.DeployAsync(applicationId, environmentId, profileId,
-            """{"ElasticSearchSettings":{"Uri":"https://es","Index":"hwrc"}}""");
+            """{"ElasticSearchSettings":{"Uri":"https://es","Index":"orders"}}""");
 
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = "Development" });
         builder.Configuration.AddInMemoryCollection(TestJson.Flatten($$"""
@@ -160,8 +160,8 @@ public sealed class AppConfigEndToEndTests(EmulatorFixture aws)
             """));
         builder.Host.AddAwsSettings();
 
-        // Read before Build, as HWRC Portal Api does with GetSettings<ElasticSearchSettings>()
-        Assert.Equal("hwrc", builder.Configuration.GetSettings<ElasticSearchSettings>()!.Index);
+        // Read before Build, with GetSettings<ElasticSearchSettings>()
+        Assert.Equal("orders", builder.Configuration.GetSettings<ElasticSearchSettings>()!.Index);
 
         builder.Services.Configure<ProcessorSettings>(builder.Configuration.GetSection(nameof(ProcessorSettings)));
         await using var app = builder.Build();

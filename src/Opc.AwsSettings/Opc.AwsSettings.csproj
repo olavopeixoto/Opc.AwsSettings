@@ -10,8 +10,6 @@
         <Company>OPC</Company>
         <PackageTags>AWS;Parameter Store;Secrets Manager;AppConfig;Feature Flags</PackageTags>
         <RepositoryUrl>https://github.com/olavopeixoto/opc.awssettings</RepositoryUrl>
-        <LangVersion>latest</LangVersion>
-        <SignAssembly>False</SignAssembly>
         <LangVersion>default</LangVersion>
         <Version>1.2.4</Version>
         <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
@@ -35,11 +33,11 @@
     </ItemGroup>
 
     <ItemGroup>
-        <None Include="..\..\README.md" Pack="true" PackagePath="\"/>
+        <InternalsVisibleTo Include="Opc.AwsSettings.Tests" />
     </ItemGroup>
 
     <ItemGroup>
-      <Compile Remove="SystemsManager\ParameterStore\ArraySupportParameterProcessor.cs" />
+        <None Include="..\..\README.md" Pack="true" PackagePath="\"/>
     </ItemGroup>
 
 </Project>

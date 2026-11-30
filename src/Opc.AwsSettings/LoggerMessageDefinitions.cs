@@ -8,10 +8,6 @@ internal static partial class LoggerMessageDefinitions
         Message = "Added AWS Parameter Store using path: {Path} and reloading after: {ReloadAfter}")]
     public static partial void AddedParameterStore(this ILogger logger, string path, TimeSpan? reloadAfter);
 
-    [LoggerMessage(EventId = 2, Level = LogLevel.Information,
-        Message = "Added AWS Secrets Manager key: {Path} and reloading after: {ReloadAfter}")]
-    public static partial void AddedSecretsManagerKey(this ILogger logger, string path, TimeSpan? reloadAfter);
-
     [LoggerMessage(EventId = 3, Level = LogLevel.Information,
         Message = "Added AWS Secrets Manager using paths: {Paths} and reloading after: {ReloadAfter}")]
     public static partial void AddedSecretsManager(this ILogger logger, IEnumerable<string> paths,

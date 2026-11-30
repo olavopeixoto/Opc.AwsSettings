@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <PropertyGroup>
+        <TargetFramework>net11.0</TargetFramework>
+        <ImplicitUsings>enable</ImplicitUsings>
+        <Nullable>enable</Nullable>
+        <OutputType>Exe</OutputType>
+        <IsPackable>false</IsPackable>
+        <IsTestProject>true</IsTestProject>
+        <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <PackageReference Include="xunit.v3" Version="4.0.3" />
+        <PackageReference Include="NSubstitute" Version="6.2.0" />
+        <!-- Used by the end-to-end tests to seed the AWS Emulator -->
+        <PackageReference Include="AWSSDK.AppConfig" Version="4.1.0.2" />
+        <PackageReference Include="AWSSDK.SecurityToken" Version="4.1.1.1" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <Using Include="Xunit" />
+        <FrameworkReference Include="Microsoft.AspNetCore.App" />
+        <ProjectReference Include="..\..\src\Opc.AwsSettings\Opc.AwsSettings.csproj" />
+    </ItemGroup>
+
+</Project>

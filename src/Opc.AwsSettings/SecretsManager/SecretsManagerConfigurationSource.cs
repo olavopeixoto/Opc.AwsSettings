@@ -5,11 +5,11 @@ using Microsoft.Extensions.Logging;
 namespace Opc.AwsSettings.SecretsManager;
 
 internal sealed class SecretsManagerConfigurationSource(
-    SecretsManagerConfigurationProviderOptions? options = null,
-    ILogger? logger = null)
+    SecretsManagerConfigurationProviderOptions options,
+    ILogger? logger)
     : IConfigurationSource
 {
-    private SecretsManagerConfigurationProviderOptions Options { get; } = options ?? new SecretsManagerConfigurationProviderOptions();
+    internal SecretsManagerConfigurationProviderOptions Options { get; } = options;
 
     public IConfigurationProvider Build(IConfigurationBuilder builder)
     {
@@ -24,8 +24,8 @@ internal sealed class SecretsManagerConfigurationSource(
 
         var client = Options.AwsOptions.CreateServiceClient<IAmazonSecretsManager>();
 
-        Options.ConfigureSecretsManagerConfig(client.Config as AmazonSecretsManagerConfig ??
-                                              new AmazonSecretsManagerConfig());
+        if (client.Config is AmazonSecretsManagerConfig config)
+            Options.ConfigureSecretsManagerConfig(config);
 
         return client;
     }

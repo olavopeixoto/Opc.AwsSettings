@@ -17,9 +17,9 @@ internal sealed class SecretsManagerConfigurationProvider(
     private HashSet<(string, string)> _loadedValues = [];
     private Task? _pollingTask;
 
-    public SecretsManagerConfigurationProviderOptions Options { get; } = options ?? throw new ArgumentNullException(nameof(options));
+    private SecretsManagerConfigurationProviderOptions Options { get; } = options ?? throw new ArgumentNullException(nameof(options));
 
-    public IAmazonSecretsManager Client { get; } = client ?? throw new ArgumentNullException(nameof(client));
+    private IAmazonSecretsManager Client { get; } = client ?? throw new ArgumentNullException(nameof(client));
 
     public void Dispose()
     {
@@ -46,11 +46,6 @@ internal sealed class SecretsManagerConfigurationProvider(
         _cancellationToken ??= new CancellationTokenSource();
 
         LoadAsync(_cancellationToken.Token).ConfigureAwait(false).GetAwaiter().GetResult();
-    }
-
-    public Task ForceReloadAsync(CancellationToken cancellationToken)
-    {
-        return ReloadAsync(cancellationToken);
     }
 
     private async Task LoadAsync(CancellationToken cancellationToken)
@@ -95,9 +90,9 @@ internal sealed class SecretsManagerConfigurationProvider(
         }
     }
 
-    private static bool TryParseJson(string data, out JsonElement? jsonElement)
+    private static bool TryParseJson(string data, out JsonElement jsonElement)
     {
-        jsonElement = null;
+        jsonElement = default;
 
         data = data.TrimStart();
         var firstChar = data.FirstOrDefault();
@@ -120,13 +115,9 @@ internal sealed class SecretsManagerConfigurationProvider(
             return false;
         }
     }
-    private static IEnumerable<(string key, string value)> ExtractValues(JsonElement? jsonElement, string prefix)
+
+    private static IEnumerable<(string key, string value)> ExtractValues(JsonElement element, string prefix)
     {
-        if (jsonElement == null)
-        {
-            yield break;
-        }
-        var element = jsonElement.Value;
         switch (element.ValueKind)
         {
             case JsonValueKind.Array:
@@ -156,15 +147,9 @@ internal sealed class SecretsManagerConfigurationProvider(
                     break;
                 }
             case JsonValueKind.True:
-                {
-                    var value = element.GetBoolean();
-                    yield return (prefix, value.ToString());
-                    break;
-                }
             case JsonValueKind.False:
                 {
-                    var value = element.GetBoolean();
-                    yield return (prefix, value.ToString());
+                    yield return (prefix, element.GetBoolean().ToString());
                     break;
                 }
             case JsonValueKind.Object:
@@ -179,8 +164,6 @@ internal sealed class SecretsManagerConfigurationProvider(
                     }
                     break;
                 }
-            case JsonValueKind.Undefined:
-            case JsonValueKind.Null:
             default:
                 {
                     throw new FormatException("unsupported json token");
@@ -197,23 +180,21 @@ internal sealed class SecretsManagerConfigurationProvider(
 
     private async Task<IReadOnlyList<SecretListEntry>> FetchAllSecretsAsync(CancellationToken cancellationToken)
     {
-        var response = default(ListSecretsResponse);
-
         if (Options.AcceptedSecretArns.Count > 0)
             return Options.AcceptedSecretArns.Select(x => new SecretListEntry {ARN = x, Name = x}).ToList();
 
         var result = new List<SecretListEntry>();
+        string? nextToken = null;
 
         do
         {
-            var nextToken = response?.NextToken;
-
             var request = new ListSecretsRequest {NextToken = nextToken, Filters = Options.ListSecretsFilters()};
 
-            response = await Client.ListSecretsAsync(request, cancellationToken).ConfigureAwait(false);
+            var response = await Client.ListSecretsAsync(request, cancellationToken).ConfigureAwait(false);
 
             result.AddRange(response.SecretList);
-        } while (response.NextToken != null);
+            nextToken = response.NextToken;
+        } while (nextToken != null);
 
         return result;
     }

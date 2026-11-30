@@ -21,9 +21,6 @@ namespace System.Runtime.CompilerServices
     {
         public string FeatureName { get; } = featureName;
         public bool IsOptional { get; init; }
-
-        public const string RefStructs = nameof(RefStructs);
-        public const string RequiredMembers = nameof(RequiredMembers);
     }
 
 #endif // !NET7_0_OR_GREATER
@@ -32,6 +29,7 @@ namespace System.Runtime.CompilerServices
 namespace System.Diagnostics.CodeAnalysis
 {
 #if !NET7_0_OR_GREATER
+    // Emitted by the compiler on the copy constructor of records with required members
     [AttributeUsage(AttributeTargets.Constructor, AllowMultiple = false, Inherited = false)]
     internal sealed class SetsRequiredMembersAttribute : Attribute
     {

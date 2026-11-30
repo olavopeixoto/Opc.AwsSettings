@@ -14,15 +14,22 @@ jobs:
       id-token: write   # OIDC token for NuGet Trusted Publishing
 
     steps:
-      - uses: actions/checkout@v2
+      - uses: actions/checkout@v6
       - name: Setup .NET
-        uses: actions/setup-dotnet@v1
+        uses: actions/setup-dotnet@v5
         with:
-          dotnet-version: 10.0.x
+          dotnet-version: 11.0.x
       - name: Restore dependencies
         run: dotnet restore
       - name: Build
-        run: dotnet build --no-restore --configuration Release
+        # The csproj packs on build for local use; CI packs once, explicitly, below
+        run: dotnet build --no-restore --configuration Release -p:GeneratePackageOnBuild=false
+
+      - name: Test (unit and end-to-end on AWS Emulator)
+        # Starts a throwaway AWS Emulator container (telemetry off); no AWS credentials are used
+        run: scripts/test-e2e.sh
+        env:
+          CONFIGURATION: Release   # reuse the Build step's output instead of compiling again in Debug
 
       - name: Pack NuGet package
         if: github.event_name == 'push' && github.ref == 'refs/heads/master'
@@ -43,7 +50,7 @@ jobs:
         if: github.event_name == 'push' && github.ref == 'refs/heads/master'
         id: get_version
         run: |
-          VERSION=$(grep -oP '(?<=<Version>)[^<]+' src/Opc.AwsSettings/Opc.AwsSettings.csproj)
+          VERSION=$(dotnet msbuild src/Opc.AwsSettings/Opc.AwsSettings.csproj -getProperty:Version)
           echo "version=$VERSION" >> $GITHUB_OUTPUT
           echo "Version: $VERSION"
 
@@ -64,4 +71,3 @@ jobs:
             --notes "Automated release for version ${{ steps.get_version.outputs.version }}"
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-

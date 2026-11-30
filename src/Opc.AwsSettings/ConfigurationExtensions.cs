@@ -1,4 +1,5 @@
-using System.Text.RegularExpressions;
+using Amazon.Extensions.Configuration.SystemsManager;
+using Amazon.Extensions.NETCore.Setup;
 using Amazon.SecretsManager;
 using Amazon.SecretsManager.Model;
 using Microsoft.Extensions.Hosting;
@@ -46,31 +47,52 @@ public static class ConfigurationExtensions
     public static IConfigurationBuilder AddAwsSettings(this IConfigurationBuilder configurationBuilder,
         string? environmentName = null, ILogger? logger = null)
     {
-        var currentConfiguration = configurationBuilder.Build();
-        var awsSettings = currentConfiguration.GetSettings<AwsSettings>();
+        var (awsSettings, awsOptions) = ReadSettings(configurationBuilder);
 
         if (awsSettings is null) return configurationBuilder;
 
         environmentName = GetEnvironmentName(environmentName);
 
-        configurationBuilder.AddAppConfig(awsSettings.AppConfig, awsSettings.ReloadAfter, environmentName, logger);
+        AddAppConfig(configurationBuilder, awsSettings.AppConfig, awsSettings.ReloadAfter, environmentName, logger,
+            awsOptions);
 
         // Allow loading secrets from AppConfig
-        currentConfiguration = configurationBuilder.Build();
-        awsSettings = currentConfiguration.GetSettings<AwsSettings>();
+        (awsSettings, awsOptions) = ReadSettings(configurationBuilder);
 
         if (awsSettings is null) return configurationBuilder;
 
-        configurationBuilder.AddParameterStore(awsSettings.ParameterStore, awsSettings.ReloadAfter, logger);
+        AddParameterStore(configurationBuilder, awsSettings.ParameterStore, awsSettings.ReloadAfter, logger,
+            awsOptions);
 
-        configurationBuilder.AddSecretsManager(awsSettings.SecretsManager, awsSettings.ReloadAfter, environmentName,
-            logger);
+        AddSecretsManager(configurationBuilder, awsSettings.SecretsManager, awsSettings.ReloadAfter, environmentName,
+            logger, awsOptions);
 
         return configurationBuilder;
     }
 
+    /// <summary>Reads <see cref="AwsSettings" /> and the AWS options from one build of the configuration</summary>
+    private static (AwsSettings? AwsSettings, AWSOptions AwsOptions) ReadSettings(
+        IConfigurationBuilder configurationBuilder) =>
+        TemporaryConfiguration.Read(configurationBuilder,
+            configuration => (configuration.GetSettings<AwsSettings>(), configuration.GetAWSOptions()));
+
+    private static Action<SystemsManagerExceptionContext> HandleLoadException(ILogger? logger, bool optional)
+    {
+        return exceptionContext =>
+        {
+            logger?.ErrorLoadingFromProvider(exceptionContext.Exception, exceptionContext.Provider.GetType().Name);
+            exceptionContext.Ignore = optional;
+        };
+    }
+
     public static IConfigurationBuilder AddParameterStore(this IConfigurationBuilder configurationBuilder,
         ParameterStoreSettings? settings, TimeSpan? reloadAfter, ILogger? logger = null)
+    {
+        return AddParameterStore(configurationBuilder, settings, reloadAfter, logger, null);
+    }
+
+    private static IConfigurationBuilder AddParameterStore(IConfigurationBuilder configurationBuilder,
+        ParameterStoreSettings? settings, TimeSpan? reloadAfter, ILogger? logger, AWSOptions? awsOptions)
     {
         if (settings is null) return configurationBuilder;
 
@@ -84,7 +106,7 @@ public static class ConfigurationExtensions
                     }));
 
         foreach (var key in keys)
-            AddParameterStore(configurationBuilder, key, reloadAfter, logger);
+            AddParameterStore(configurationBuilder, key, reloadAfter, logger, awsOptions);
 
         return configurationBuilder;
     }
@@ -92,17 +114,21 @@ public static class ConfigurationExtensions
     public static IConfigurationBuilder AddParameterStore(this IConfigurationBuilder configurationBuilder, ParameterStoreKeySettings key,
         TimeSpan? reloadAfter, ILogger? logger)
     {
+        return AddParameterStore(configurationBuilder, key, reloadAfter, logger, null);
+    }
+
+    private static IConfigurationBuilder AddParameterStore(IConfigurationBuilder configurationBuilder,
+        ParameterStoreKeySettings key, TimeSpan? reloadAfter, ILogger? logger, AWSOptions? awsOptions)
+    {
         configurationBuilder.AddSystemsManager(options =>
         {
             options.Optional = false;
             options.Path = key.Path;
             options.ReloadAfter = reloadAfter;
+            options.OnLoadException = HandleLoadException(logger, key.Optional);
 
-            options.OnLoadException = exceptionContext =>
-            {
-                logger?.ErrorLoadingFromProvider(exceptionContext.Exception, exceptionContext.Provider.GetType().Name);
-                exceptionContext.Ignore = key.Optional;
-            };
+            // Null lets AddSystemsManager resolve the options from the builder itself
+            if (awsOptions is not null) options.AwsOptions = awsOptions;
 
             options.ParameterProcessor = new AwsSettingsParameterProcessor(logger, key);
 
@@ -115,6 +141,13 @@ public static class ConfigurationExtensions
     public static IConfigurationBuilder AddAppConfig(this IConfigurationBuilder configurationBuilder, AppConfigSettings? settings,
         TimeSpan? reloadAfter, string environmentName, ILogger? logger = null)
     {
+        return AddAppConfig(configurationBuilder, settings, reloadAfter, environmentName, logger, null);
+    }
+
+    private static IConfigurationBuilder AddAppConfig(IConfigurationBuilder configurationBuilder,
+        AppConfigSettings? settings, TimeSpan? reloadAfter, string environmentName, ILogger? logger,
+        AWSOptions? awsOptions)
+    {
         if (settings is null) return configurationBuilder;
 
         foreach (var config in settings.ConfigurationProfiles)
@@ -126,12 +159,8 @@ public static class ConfigurationExtensions
                 EnvironmentIdentifier = environmentName,
                 ReloadAfter = reloadAfter,
                 Optional = false,
-                OnLoadException = exceptionContext =>
-                {
-                    logger?.ErrorLoadingFromProvider(exceptionContext.Exception,
-                        exceptionContext.Provider.GetType().Name);
-                    exceptionContext.Ignore = config.Optional;
-                }
+                OnLoadException = HandleLoadException(logger, config.Optional),
+                AwsOptions = awsOptions
             };
 
             configurationBuilder.AddAppConfig(source);
@@ -146,19 +175,26 @@ public static class ConfigurationExtensions
     public static IConfigurationBuilder AddSecretsManager(this IConfigurationBuilder configurationBuilder,
         SecretsManagerSettings? settings, TimeSpan? reloadAfter, string environmentName, ILogger? logger = null)
     {
+        return AddSecretsManager(configurationBuilder, settings, reloadAfter, environmentName, logger, null);
+    }
+
+    private static IConfigurationBuilder AddSecretsManager(IConfigurationBuilder configurationBuilder,
+        SecretsManagerSettings? settings, TimeSpan? reloadAfter, string environmentName, ILogger? logger,
+        AWSOptions? awsOptions)
+    {
         if (settings is null) return configurationBuilder;
 
-        var secretsManagerPrefix = settings.Prefix?.TrimStart('/').TrimEnd('/');
+        var secretsManagerPrefix = settings.Prefix?.Trim('/');
+        var hasAcceptedSecretArns = settings.AcceptedSecretArns is { Count: > 0 };
 
-        if (secretsManagerPrefix is null &&
-            (settings.AcceptedSecretArns is null || settings.AcceptedSecretArns.Count <= 0))
+        if (secretsManagerPrefix is null && !hasAcceptedSecretArns)
             return configurationBuilder;
 
-        configurationBuilder.AddSecretsManager(options =>
+        SecretsManagerExtensions.AddSecretsManager(configurationBuilder, options =>
         {
-            if (settings.AcceptedSecretArns is not null && settings.AcceptedSecretArns.Count > 0)
+            if (hasAcceptedSecretArns)
             {
-                options.AcceptedSecretArns = settings.AcceptedSecretArns;
+                options.AcceptedSecretArns = settings.AcceptedSecretArns!;
 
                 logger?.AddedSecretsManager(options.AcceptedSecretArns, reloadAfter);
             }
@@ -185,24 +221,22 @@ public static class ConfigurationExtensions
                         }
                     ];
 
-                    options.SecretFilter = secret =>
-                    {
-                        return prefixes.Any(prefix => secret.Name.StartsWith(prefix))
-                               || options.AcceptedSecretArns.Any();
-                    };
+                    options.SecretFilter = secret => prefixes.Any(prefix => secret.Name.StartsWith(prefix));
                 }
-
-                var regexs = prefixes.Select(prefix => new Regex(Regex.Escape(prefix),
-                    RegexOptions.IgnoreCase & RegexOptions.Singleline & RegexOptions.Compiled));
 
                 options.KeyGenerator = (_, key) =>
                 {
-                    var result = regexs.Aggregate(key, (current, regex) => regex.Replace(current, string.Empty, 1));
+                    // Remove the first occurrence of each prefix
+                    foreach (var prefix in prefixes)
+                    {
+                        var index = key.IndexOf(prefix, StringComparison.Ordinal);
+                        if (index >= 0) key = key.Remove(index, prefix.Length);
+                    }
 
-                    return result.Replace("/", ":");
+                    return key.Replace('/', ':');
                 };
             }
-        }, logger);
+        }, logger, awsOptions);
 
         return configurationBuilder;
     }

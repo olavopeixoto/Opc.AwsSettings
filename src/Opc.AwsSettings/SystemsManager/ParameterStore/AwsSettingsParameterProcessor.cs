@@ -15,9 +15,17 @@ namespace Opc.AwsSettings.SystemsManager.ParameterStore;
 /// </summary>
 internal sealed class AwsSettingsParameterProcessor(ILogger? logger, ParameterStoreKeySettings settings) : IParameterProcessor
 {
+    private static readonly Regex JsonPropertyNameRegex = new("\"[^\"]+\":");
+
     private string GetKey(Parameter parameter, string path)
     {
-        return settings.Alias ?? (parameter.Name.StartsWith(path, StringComparison.OrdinalIgnoreCase) ? parameter.Name.Substring(path.Length) : parameter.Name).TrimStart('/').Replace("/", ConfigurationPath.KeyDelimiter);
+        if (settings.Alias is not null) return settings.Alias;
+
+        var name = parameter.Name.StartsWith(path, StringComparison.OrdinalIgnoreCase)
+            ? parameter.Name.Substring(path.Length)
+            : parameter.Name;
+
+        return name.TrimStart('/').Replace("/", ConfigurationPath.KeyDelimiter);
     }
 
     public IDictionary<string, string> ProcessParameters(
@@ -47,20 +55,13 @@ internal sealed class AwsSettingsParameterProcessor(ILogger? logger, ParameterSt
         return result;
     }
 
+    /// <summary>
+    ///     Turns "/" into ":" in JSON property names so nested keys map to configuration sections
+    /// </summary>
     private static string? GetValue(Parameter parameter)
     {
-        if (parameter.Value is null) return parameter.Value;
-
-        var matches = Regex.Matches(parameter.Value, "(\"[^\"]+\":)", RegexOptions.Multiline);
-
-        var result = parameter.Value;
-
-        foreach (Match match in matches)
-        {
-            var newValue = match.Value.Replace("/", ":");
-            result = result.Remove(match.Index, match.Length).Insert(match.Index, newValue);
-        }
-
-        return result;
+        return parameter.Value is null
+            ? null
+            : JsonPropertyNameRegex.Replace(parameter.Value, match => match.Value.Replace('/', ':'));
     }
 }

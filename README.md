@@ -460,6 +460,25 @@ Ensure your application has the necessary AWS IAM permissions:
 5. **Set optional flags appropriately** - Mark non-critical configuration as optional to prevent startup failures
 6. **Use environment-specific prefixes** - Organize parameters like `/myapp/prod/...` and `/myapp/dev/...`
 
+## Testing
+
+```bash
+dotnet test --project tests/Opc.AwsSettings.Tests   # everything; also from Rider, Visual Studio or VS Code
+scripts/test-e2e.sh                                # the same, as CI runs it
+```
+
+The end-to-end tests run against real Parameter Store, Secrets Manager and AppConfig APIs on
+[AWS Emulator](https://github.com/aws/aws-emulator) (telemetry off) and never use your AWS credentials. They need
+Docker; without it they are skipped and only the unit tests run.
+
+From `dotnet test` or an IDE test runner, the tests start the emulator in Docker themselves and trust its per-run
+certificate in-process, so the system trust store is never changed. The container (`opc-awssettings-emulator`) is
+reused by later runs, which keeps them fast, and exits by itself after 30 idle minutes. Set `E2E_REBUILD=1` to rebuild
+it with the latest emulator release.
+
+`scripts/test-e2e.sh` starts its own emulator and points the tests at it through `AWS_ENDPOINT_URL`; on macOS and
+Windows it runs them in a .NET SDK container. Set `E2E_PORT` to use another port than 9297.
+
 ## Contributing
 
 Contributions are welcome! Please feel free to submit a Pull Request.

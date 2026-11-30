@@ -16,6 +16,7 @@ internal class AppConfigDataProcessor : ISystemsManagerProcessor
     private readonly ILogger? _logger;
     protected readonly AppConfigDataSource Source;
     private string? _configurationToken;
+    private IAmazonAppConfigData? _client;
 
     private IDictionary<string, string> _lastConfiguration = new Dictionary<string, string>();
     private DateTime? _nextPollConfigurationTokenExpirationTime;
@@ -47,18 +48,14 @@ internal class AppConfigDataProcessor : ISystemsManagerProcessor
 
         var parsedConfiguration = ParseData(responseStream);
 
-        if (parsedConfiguration.Any()) _lastConfiguration = parsedConfiguration;
+        if (parsedConfiguration.Count > 0) _lastConfiguration = parsedConfiguration;
 
         return _lastConfiguration;
     }
 
     protected virtual async ValueTask<Stream?> FetchConfigurationAsync(CancellationToken cancellationToken)
     {
-        using var client = Source.AwsOptions?.CreateServiceClient<IAmazonAppConfigData>() ??
-                           throw new ArgumentNullException(nameof(Source.AwsOptions));
-
-        if (client is AmazonAppConfigDataClient amazonAppConfigClient)
-            amazonAppConfigClient.BeforeRequestEvent += ServiceClientAppender.ServiceClientBeforeRequestEvent;
+        var client = _client ??= CreateClient();
 
         if (_configurationToken is null || DateTime.UtcNow >= _nextPollConfigurationTokenExpirationTime)
         {
@@ -91,6 +88,19 @@ internal class AppConfigDataProcessor : ISystemsManagerProcessor
         return getLatestConfigurationResponse.ContentLength > 0L ? getLatestConfigurationResponse.Configuration : null;
     }
 
+    /// <summary>
+    ///     Created once and reused across polls; the processor lives as long as its configuration provider.
+    /// </summary>
+    private IAmazonAppConfigData CreateClient()
+    {
+        var client = Source.AwsOptions!.CreateServiceClient<IAmazonAppConfigData>();
+
+        if (client is AmazonAppConfigDataClient amazonAppConfigClient)
+            amazonAppConfigClient.BeforeRequestEvent += ServiceClientAppender.ServiceClientBeforeRequestEvent;
+
+        return client;
+    }
+
     private IDictionary<string, string> ParseData(Stream responseStream)
     {
         var tempData = JsonConfigurationParser.Parse(string.Empty, responseStream);
@@ -104,32 +114,26 @@ internal class AppConfigDataProcessor : ISystemsManagerProcessor
             .Where(x => FeatureManagementKeyRegex.IsMatch(x.Key))
             .Select(x => new KeyValuePair<string, string>($"{FeatureManagementKeyRoot}:{ParseFeatureFlagKey(x.Key)}", x.Value))
             .Union(tempData)
-            .ToDictionary(x => new string(KeyToTitleCase(x.Key).ToArray()), x => x.Value);
+            // Configuration keys are case-insensitive; the provider uses this dictionary as is
+            .ToDictionary(x => KeyToTitleCase(x.Key), x => x.Value, StringComparer.OrdinalIgnoreCase);
     }
 
-    private static IEnumerable<char> KeyToTitleCase(string s)
+    /// <summary>
+    ///     Upper-cases the first character and every character following a space or ':'
+    /// </summary>
+    private static string KeyToTitleCase(string s)
     {
-        var newWord = true;
-        foreach (var c in s)
-        {
-            if (newWord)
-            {
-                yield return char.ToUpper(c);
-                newWord = false;
-            }
-            else
-            {
-                yield return c;
-            }
+        var chars = s.ToCharArray();
 
-            if (c is ' ' or ':') newWord = true;
-        }
+        for (var i = 0; i < chars.Length; i++)
+            if (i == 0 || chars[i - 1] is ' ' or ':')
+                chars[i] = char.ToUpper(chars[i]);
+
+        return new string(chars);
     }
 
     private static string ParseFeatureFlagKey(string value)
     {
-        return string.IsNullOrWhiteSpace(value)
-            ? value
-            : value.Replace(":enabled", string.Empty);
+        return value.Replace(":enabled", string.Empty);
     }
 }
